@@ -1,0 +1,559 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentKnowledgeHub - Source Q&A</title>
+<style>
+  :root{
+    --bg:#0f1226; --panel:#171a33; --card:#1e2342; --line:#2c3257;
+    --txt:#e8eaf6; --mut:#9aa0c0; --ok:#4ade80; --bad:#f87171; --warn:#fbbf24;
+    --accent:#7c93ff; --accent2:#b07cff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);line-height:1.5}
+  header{position:sticky;top:0;z-index:10;background:linear-gradient(90deg,var(--panel),var(--card));border-bottom:1px solid var(--line);padding:.7rem 1rem;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+  header h1{font-size:1.05rem;margin:0;margin-right:auto;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .btn{cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:8px;padding:.4rem .7rem;font-size:.82rem}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:linear-gradient(90deg,var(--accent),var(--accent2));border:none;color:#0b0e1f;font-weight:600}
+  .score{font-size:.82rem;color:var(--mut)}
+  .score b{color:var(--ok)}
+  .tabs{display:flex;gap:.3rem;flex-wrap:wrap;padding:.5rem 1rem;background:var(--panel);border-bottom:1px solid var(--line)}
+  .tab{cursor:pointer;padding:.4rem .8rem;border-radius:8px 8px 0 0;font-size:.85rem;color:var(--mut);border:1px solid transparent}
+  .tab.active{background:var(--card);color:var(--accent);border-color:var(--line)}
+  .progress{height:4px;background:var(--line);position:sticky;top:0}
+  .progress>div{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));width:0;transition:width .2s}
+  main{max-width:820px;margin:0 auto;padding:1rem}
+  .qnav{display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem;color:var(--mut);font-size:.82rem}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
+  .stem{font-size:1rem;margin:0 0 .9rem}
+  .options{display:grid;gap:.5rem}
+  .opt{border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem;cursor:pointer;transition:.15s;font-size:.9rem}
+  .opt:hover{border-color:var(--accent)}
+  .opt.sel{border-color:var(--accent);background:rgba(124,147,255,.12)}
+  .opt.correct{border-color:var(--ok);background:rgba(74,222,128,.12)}
+  .opt.wrong{border-color:var(--bad);background:rgba(248,113,113,.12)}
+  .tf{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+  .tf .opt{text-align:center;font-weight:600}
+  .explain{margin-top:.8rem;font-size:.85rem;color:var(--mut);border-top:1px dashed var(--line);padding-top:.6rem;white-space:pre-line}
+  .explain .ok{color:var(--ok)} .explain .bad{color:var(--bad)}
+  .followups{margin-top:.6rem;padding:.6rem .7rem;background:rgba(176,124,255,.08);border:1px dashed var(--accent2);border-radius:8px;font-size:.84rem}
+  /* drag-fill */
+  .blanks{font-size:1rem;line-height:2}
+  .slot{display:inline-block;min-width:90px;padding:.1rem .5rem;margin:0 .2rem;border:1.5px dashed var(--accent);border-radius:6px;text-align:center;color:var(--accent);min-height:1.6rem;vertical-align:middle}
+  .slot.filled{color:var(--txt);border-style:solid;background:rgba(124,147,255,.12)}
+  .slot.correct{border-color:var(--ok);color:var(--ok);background:rgba(74,222,128,.12)}
+  .slot.wrong{border-color:var(--bad);color:var(--bad);background:rgba(248,113,113,.12)}
+  .pool{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.8rem}
+  .chip{padding:.35rem .7rem;border:1px solid var(--line);border-radius:20px;cursor:grab;font-size:.85rem;background:var(--panel)}
+  .chip:hover{border-color:var(--accent)}
+  .chip.used{opacity:.3;cursor:default}
+  .overview{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;padding:1rem;overflow:auto}
+  .overview.open{display:block}
+  .ovPanel{max-width:820px;margin:2rem auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem}
+  .ovFilter{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem}
+  .ovGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.5rem}
+  .ovItem{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem;cursor:pointer;font-size:.78rem}
+  .ovItem:hover{border-color:var(--accent)}
+  .ovItem.ok{border-color:var(--ok)} .ovItem.bad{border-color:var(--bad)} .ovItem.none{opacity:.6}
+  .ovNum{font-size:1.1rem;font-weight:700;margin-bottom:.2rem}
+  @media(max-width:560px){.tabs{padding-inline:.6rem}main{padding:.6rem}.card{padding:.8rem}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="hdrTitle">Interview Cards</h1>
+  <span class="score">Score: <b id="scoreVal">0</b>/<span id="scoreTot">0</span></span>
+  <button class="btn" onclick="openOverview()">Overview</button>
+  <button class="btn" onclick="reshuffleAll()">Reshuffle</button>
+  <button class="btn" onclick="resetAll()">Reset all</button>
+</header>
+
+<div class="tabs" id="tabs">
+  <div class="tab active" data-mode="drag" onclick="switchMode('drag')">Drag-fill</div>
+  <div class="tab" data-mode="single" onclick="switchMode('single')">Single</div>
+  <div class="tab" data-mode="multi" onclick="switchMode('multi')">Multi</div>
+  <div class="tab" data-mode="tf" onclick="switchMode('tf')">True/False</div>
+</div>
+<div class="progress"><div id="progBar"></div></div>
+
+<main>
+  <div class="qnav">
+    <button class="btn" onclick="prevQ()">&#9664; Prev</button>
+    <span id="qpos">- / -</span>
+    <button class="btn" onclick="nextQ()">Next &#9654;</button>
+  </div>
+  <div class="card" id="qcard"></div>
+</main>
+
+<div class="overview" id="overview" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="ovPanel">
+    <h2 style="margin:0 0 .6rem;font-size:1.1rem">Overview</h2>
+    <div class="ovFilter">
+      <button class="btn" data-f="all" onclick="setOvFilter('all')">All</button>
+      <button class="btn" data-f="ok" onclick="setOvFilter('ok')">Correct</button>
+      <button class="btn" data-f="bad" onclick="setOvFilter('bad')">Wrong</button>
+      <button class="btn" data-f="none" onclick="setOvFilter('none')">Unanswered</button>
+    </div>
+    <div class="ovGrid" id="ovGrid"></div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   DATA START  -- GENERATED FROM README2.md
+   ===================================================================== */
+const TITLE = "AgentKnowledgeHub - Source Q&A";
+const SUBTITLE = "Source-file map, functions, code paths, and implementation caveats";
+
+const dragQuestions = [
+  {
+    "stem": "FastAPI routes live in {0}; LangGraph workflow wiring lives in {1}.",
+    "answers": [
+      "python/api/main.py",
+      "python/orchestrator/graph.py"
+    ],
+    "pool": [
+      "python/api/main.py",
+      "python/orchestrator/graph.py",
+      "python/services/vector_store.py",
+      "fontend/vue-aapp/src/App.vue"
+    ],
+    "perSlotExplanation": [
+      "main.py defines app setup, lifespan, models, and API endpoints.",
+      "graph.py compiles ingest, qa, and update workflows."
+    ]
+  },
+  {
+    "stem": "The source methods for QA flow are {0}, then retrieval helpers, then {1}.",
+    "answers": [
+      "QAAgent.answer()",
+      "_generate_answer()"
+    ],
+    "pool": [
+      "QAAgent.answer()",
+      "_generate_answer()",
+      "DocParserAgent.parse()",
+      "build_knowledge_graph_workflow()"
+    ],
+    "perSlotExplanation": [
+      "QAAgent.answer() is the public method orchestrating classification, rewriting, retrieval, reranking, generation, and memory updates.",
+      "_generate_answer() builds the final LLM prompt from retrieved contexts and optional memory context."
+    ]
+  },
+  {
+    "stem": "For modified files, {0} deletes vectors by doc_id and then calls {1}.",
+    "answers": [
+      "_handle_modify()",
+      "_handle_create()"
+    ],
+    "pool": [
+      "_handle_modify()",
+      "_handle_create()",
+      "_classify_intent()",
+      "_ensure_indexes()"
+    ],
+    "perSlotExplanation": [
+      "KnowledgeUpdateAgent._handle_modify() computes doc_id and deletes current vectors.",
+      "It reuses _handle_create() to parse, vectorize, extract, and write graph facts again."
+    ]
+  }
+];
+
+const singleQuestions = [
+  {
+    "stem": "Which file contains the IdempotentNode retry/timeout/request-id wrapper?",
+    "options": [
+      "A. python/orchestrator/graph.py",
+      "B. python/api/main.py",
+      "C. python/services/memory_service.py",
+      "D. fontend/vue-aapp/src/api/index.js"
+    ],
+    "correct": 0,
+    "optionExplanations": [
+      "Correct: graph.py defines IdempotentNode and applies it to workflow nodes.",
+      "Wrong: main.py invokes workflows but does not define the wrapper.",
+      "Wrong: memory_service.py manages memory data, not workflow idempotency.",
+      "Wrong: frontend API wrapper only calls backend endpoints."
+    ],
+    "followUps": [
+      "Q: What does it store in state? -> Sets named like _executed_parse or _executed_answer keyed by request_id.",
+      "Q: What should be tested? -> checkpoint serialization of Python sets with MongoDBSaver."
+    ]
+  },
+  {
+    "stem": "Where is supported file-extension behavior defined?",
+    "options": [
+      "A. README2 only",
+      "B. DocParserAgent.SUPPORTED_EXTENSIONS in python/agents/doc_parser_agent.py",
+      "C. docker-compose.yml",
+      "D. package.json"
+    ],
+    "correct": 1,
+    "optionExplanations": [
+      "Wrong: README2 documents behavior, but source of truth is code.",
+      "Correct: the class map controls classification into DocType values.",
+      "Wrong: compose defines infrastructure services.",
+      "Wrong: package.json controls frontend dependencies/scripts."
+    ],
+    "followUps": [
+      "Q: What unsupported format is easy to overclaim? -> doc/docx Word files.",
+      "Q: What dependency caveat exists for Excel? -> openpyxl is imported by the parser and should be verified in dependencies."
+    ]
+  },
+  {
+    "stem": "Which source code path executes LLM-generated Cypher?",
+    "options": [
+      "A. QAAgent._graph_retrieve() calls knowledge_graph.execute_cypher()",
+      "B. DocParserAgent._parse_csv() calls Neo4j directly",
+      "C. MemoryService.save_message() calls Cypher",
+      "D. Vue components execute Cypher in the browser"
+    ],
+    "correct": 0,
+    "optionExplanations": [
+      "Correct: _graph_retrieve() parses generated JSON queries and sends each Cypher string to KnowledgeGraphService.execute_cypher().",
+      "Wrong: CSV parsing only turns table rows into text chunks.",
+      "Wrong: memory service is SQLite-oriented.",
+      "Wrong: frontend components call HTTP APIs, not Neo4j directly."
+    ],
+    "followUps": [
+      "Q: Why is this interview-relevant? -> It shows a real security boundary in LLM-to-database systems.",
+      "Q: What guardrails would you add? -> allowlisted read-only patterns, query parser validation, timeout/limit enforcement, and least-privilege Neo4j credentials."
+    ]
+  }
+];
+
+const multiQuestions = [
+  {
+    "stem": "Which source mappings are correct? (multi)",
+    "options": [
+      "python/agents/doc_parser_agent.py -> parsing, OCR fallback, chunking",
+      "python/agents/qa_agent.py -> intent, rewrite, retrieval, rerank, answer",
+      "python/services/vector_store.py -> vector backend adapter",
+      "python/services/knowledge_graph.py -> Neo4j graph adapter",
+      "fontend/vue-aapp/src/composables/useAuth.js -> production backend JWT validation",
+      "python/api/main.py -> FastAPI endpoints and lifespan setup"
+    ],
+    "correct": [
+      0,
+      1,
+      2,
+      3,
+      5
+    ],
+    "optionExplanations": [
+      "Correct: DocParserAgent owns classification, parsing, OCR, and chunks.",
+      "Correct: QAAgent owns the main RAG answer algorithm.",
+      "Correct: VectorStoreService wraps ChromaDB/PGVector behavior.",
+      "Correct: KnowledgeGraphService wraps Neo4j operations.",
+      "Wrong: useAuth.js is mock frontend auth; backend does not enforce that token.",
+      "Correct: main.py defines app, models, routes, lifespan, and workflow calls."
+    ],
+    "followUps": [
+      "Q: Which file would you inspect first for a failed upload? -> python/api/main.py, then graph.py, then doc_parser_agent.py/vector_store.py/knowledge_graph.py.",
+      "Q: Which file for wrong answers? -> qa_agent.py and services involved in retrieval."
+    ]
+  },
+  {
+    "stem": "Which implementation caveats can be cited directly from source behavior? (multi)",
+    "options": [
+      "Vector/graph init exceptions are swallowed in FastAPI lifespan",
+      "MongoDB checkpointer creation is not wrapped the same way",
+      "Update modified path deletes vectors and re-adds parsed chunks",
+      "Graph deletion depends on delete_by_source(change.file_path)",
+      "QA graph has many explicit LangGraph retrieval nodes",
+      "Doc ids are sha256(file_path) truncated to 16 characters"
+    ],
+    "correct": [
+      0,
+      1,
+      2,
+      3,
+      5
+    ],
+    "optionExplanations": [
+      "Correct: main.py catches and passes exceptions for vector_store.init() and knowledge_graph.init().",
+      "Correct: MongoClient/MongoDBSaver setup occurs without the same try/pass behavior.",
+      "Correct: _handle_modify() calls delete_by_doc_id() then _handle_create().",
+      "Correct: _handle_delete() calls knowledge_graph.delete_by_source(change.file_path).",
+      "Wrong: the compiled QA workflow is a single answer node; retrieval happens inside QAAgent.answer().",
+      "Correct: DocParserAgent._make_doc_id() and update code use sha256(file_path)[:16]."
+    ],
+    "followUps": [
+      "Q: Why is the single answer node notable? -> LangGraph checkpoint granularity for QA is coarser than the internal retrieval steps.",
+      "Q: What source caveat affects graph deletion? -> Entities must carry matching source metadata for delete_by_source to remove them reliably."
+    ]
+  }
+];
+
+const trueFalseQuestions = [
+  {
+    "stem": "The main QA endpoint directly uses GraphRAGPipeline from python/services/graph_rag.py.",
+    "correct": false,
+    "explanation": "Common misconception: a file named graph_rag.py must be wired into the main route. Correct: /api/qa/ask invokes the compiled qa workflow, whose answer node calls QAAgent.answer().",
+    "followUps": [
+      "Q: How would you verify this? -> Trace ask_question() in python/api/main.py to _build_qa_graph() in python/orchestrator/graph.py.",
+      "Q: What should README2 say? -> graph_rag.py exists but is not the main QA endpoint path."
+    ]
+  },
+  {
+    "stem": "DocParserAgent falls back to text parsing for unknown extensions.",
+    "correct": true,
+    "explanation": "Correct: parse() classifies unknown extensions as DocType.UNKNOWN and then uses _parse_text(file_path) in the final else branch.",
+    "followUps": [
+      "Q: What risk does this create? -> Binary unsupported formats may be opened as UTF-8 text and fail.",
+      "Q: How to harden it? -> Reject unsupported extensions explicitly or add format-specific parsers."
+    ]
+  },
+  {
+    "stem": "The frontend directory should be renamed from fontend to frontend as part of normal commands.",
+    "correct": false,
+    "explanation": "Common misconception: fix typos in commands. Correct: the current tree is fontend/vue-aapp, and repo instructions say not to fix it in commands or imports.",
+    "followUps": [
+      "Q: What command path should you use? -> fontend/vue-aapp/.",
+      "Q: When would renaming be acceptable? -> Only as an explicit migration with imports, docs, and config updated."
+    ]
+  }
+];
+/* =====================================================================
+   DATA END  -- DO NOT EDIT BELOW UNLESS YOU KNOW THE TEMPLATE
+   ===================================================================== */
+
+/* keep read-only originals for reshuffle */
+const _origDrag   = JSON.parse(JSON.stringify(dragQuestions));
+const _origSingle = JSON.parse(JSON.stringify(singleQuestions));
+const _origMulti  = JSON.parse(JSON.stringify(multiQuestions));
+const _origTF     = JSON.parse(JSON.stringify(trueFalseQuestions));
+
+const MODES = ["drag","single","multi","tf"];
+let mode = "drag";
+let idx = { drag:0, single:0, multi:0, tf:0 };
+let sel = { drag:{}, single:{}, multi:{}, tf:{} }; // per-question selections
+let checked = { drag:{}, single:{}, multi:{}, tf:{} };
+let ovFilter = "all";
+
+const LS_KEY = "interview-cards-" + TITLE;
+
+function shuffleArray(arr){
+  const a=[...arr];
+  for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+  return a;
+}
+function shuffleOptions(q){
+  const ind=q.options.map((_,i)=>i);
+  const sh=shuffleArray(ind);
+  const newOptions=sh.map(i=>q.options[i]);
+  const newExpl=sh.map(i=>(q.optionExplanations||[])[i]||"");
+  const newCorrect=Array.isArray(q.correct)
+    ? q.correct.map(o=>sh.indexOf(o)).filter(i=>i>=0).sort((a,b)=>a-b)
+    : sh.indexOf(q.correct);
+  return {...q, options:newOptions, optionExplanations:newExpl, correct:newCorrect};
+}
+function questionsFor(m){ return m==="drag"?dragQuestions:m==="single"?singleQuestions:m==="multi"?multiQuestions:trueFalseQuestions; }
+function curArr(){ return questionsFor(mode); }
+function curQ(){ const a=curArr(); return a[idx[mode]]||null; }
+
+function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify({sel,checked,idx})); }catch(e){} }
+function load(){ try{ const r=JSON.parse(localStorage.getItem(LS_KEY)); if(r){sel=r.sel||sel;checked=r.checked||checked;idx=r.idx||idx;} }catch(e){} }
+
+function updateScore(){
+  let got=0, tot=0;
+  MODES.forEach(m=>{
+    const qs=questionsFor(m); tot+=qs.length;
+    qs.forEach((_,i)=>{ if(checked[m][i]){ got += isCorrect(m,i)?1:0; } });
+  });
+  document.getElementById("scoreVal").textContent=got;
+  document.getElementById("scoreTot").textContent=tot;
+  const pos=(idx[mode]+1)||0, len=curArr().length;
+  document.getElementById("qpos").textContent= len?`${pos} / ${len}`:"- / -";
+  document.getElementById("progBar").style.width= len?`${(pos/len)*100}%`:"0";
+}
+function isCorrect(m,i){
+  const qs=questionsFor(m), q=qs[i]; if(!q) return false;
+  if(m==="drag"){
+    const s=sel[m][i]||{}; return q.answers.every((a,k)=>s[k]===a);
+  }
+  if(m==="tf"){ return sel[m][i]===q.correct; }
+  const s=sel[m][i]||[]; const c=q.correct;
+  if(!Array.isArray(c)) return s[0]===c;
+  if(s.length!==c.length) return false;
+  return c.every(x=>s.includes(x));
+}
+
+function render(){
+  const card=document.getElementById("qcard"); card.innerHTML="";
+  const q=curQ(); if(!q){ card.innerHTML="<p>No questions in this section.</p>"; updateScore(); return; }
+  if(mode==="drag") renderDrag(card,q); else if(mode==="single") renderChoice(card,q,false); else if(mode==="multi") renderChoice(card,q,true); else renderTF(card,q);
+  updateScore(); save();
+}
+
+function renderDrag(card,q){
+  const gi=idx.drag, isChecked=checked.drag[gi], s=sel.drag[gi]||{};
+  const parts=q.stem.split(/\{(\d+)\}/g);
+  let stemHtml=""; for(let k=0;k<parts.length;k++){ if(k%2===0){stemHtml+=escapeHtml(parts[k]);} else {const slot=+parts[k]; const val=s[slot]; const cls=val?("slot filled"+(isChecked?(val===q.answers[slot]?" correct":" wrong"):"")):"slot"; stemHtml+=`<span class="${cls}" data-slot="${slot}" ondragover="allowDrop(event)" ondrop="dropSlot(event, ${slot})" onclick="unsetSlot(${slot})">${escapeHtml(val||"?")}</span>`;} }
+  const cardEl=card; cardEl.innerHTML=`<p class="stem">${stemHtml}</p>`;
+  const pool=document.createElement("div"); pool.className="pool";
+  const usedSlots=Object.values(s);
+  q.pool.forEach(term=>{
+    const used=usedSlots.includes(term);
+    const chip=document.createElement("div");
+    chip.className="chip"+(used?" used":"");
+    chip.draggable=!used && !isChecked;
+    chip.textContent=term;
+    chip.dataset.term=term;
+    if(!used && !isChecked){
+      chip.ondragstart=e=>e.dataTransfer.setData("text",term);
+      chip.onclick=()=>fillNextEmpty(term);
+    }
+    pool.appendChild(chip);
+  });
+  cardEl.appendChild(pool);
+  if(isChecked){
+    const ex=document.createElement("div"); ex.className="explain";
+    q.answers.forEach((a,k)=>{ ex.innerHTML+=`<span class="${s[k]===a?'ok':'bad'}">Slot ${k+1}: ${s[k]===a?'correct':'wrong (expected '+a+')'}</span> - ${(q.perSlotExplanation||[])[k]||''}<br>`; });
+    cardEl.appendChild(ex);
+  }
+  addCheckReset(cardEl, ()=>!Object.keys(s).length, ()=>{ checked.drag[gi]=true; render(); }, ()=>{ delete sel.drag[gi]; delete checked.drag[gi]; render(); });
+}
+function fillNextEmpty(term){
+  if(checked.drag[idx.drag]) return;
+  const q=curQ(); const s=sel.drag[idx.drag]||(sel.drag[idx.drag]={});
+  for(let k=0;k<q.answers.length;k++){ if(s[k]===undefined){ s[k]=term; render(); return; } }
+}
+function unsetSlot(slot){
+  if(checked.drag[idx.drag]) return;
+  const s=sel.drag[idx.drag]; if(s){ delete s[slot]; render(); }
+}
+function allowDrop(e){ e.preventDefault(); }
+function dropSlot(e,slot){
+  e.preventDefault(); if(checked.drag[idx.drag]) return;
+  const term=e.dataTransfer.getData("text"); if(!term) return;
+  const s=sel.drag[idx.drag]||(sel.drag[idx.drag]={}); s[slot]=term; render();
+}
+
+function renderChoice(card,q,isMulti){
+  const gi=idx[mode], isChecked=checked[mode][gi], s=sel[mode][gi]||(sel[mode][gi]=[]);
+  const stem=document.createElement("p"); stem.className="stem"; stem.textContent=q.stem; card.appendChild(stem);
+  const wrap=document.createElement("div"); wrap.className="options";
+  q.options.forEach((opt,i)=>{
+    const selNow=isMulti?s.includes(i):(s[0]===i);
+    let cls="opt"; if(!isChecked&&selNow) cls+=" sel";
+    if(isChecked){
+      const corr=Array.isArray(q.correct)?q.correct.includes(i):(q.correct===i);
+      if(corr) cls+=" correct"; else if(selNow) cls+=" wrong";
+    }
+    const el=document.createElement("div"); el.className=cls; el.textContent=opt;
+    if(!isChecked) el.onclick=()=>toggleChoice(i,isMulti);
+    wrap.appendChild(el);
+  });
+  card.appendChild(wrap);
+  if(isChecked){
+    const ex=document.createElement("div"); ex.className="explain";
+    q.options.forEach((opt,i)=>{
+      const corr=Array.isArray(q.correct)?q.correct.includes(i):(q.correct===i);
+      ex.innerHTML+=`<span class="${corr?'ok':'bad'}">${corr?'[+]':'[x]'} ${escapeHtml(opt)}</span> - ${(q.optionExplanations||[])[i]||''}<br>`;
+    });
+    if(q.followUps) ex.appendChild(buildFollowups(q.followUps));
+    card.appendChild(ex);
+  }
+  addCheckReset(card, ()=>isMulti? !s.length : s.length===0, ()=>{ checked[mode][gi]=true; render(); }, ()=>{ sel[mode][gi]=[]; delete checked[mode][gi]; render(); });
+}
+function toggleChoice(i,isMulti){
+  if(checked[mode][idx[mode]]) return;
+  const s=sel[mode][idx[mode]]||(sel[mode][idx[mode]]=[]);
+  if(isMulti){ const p=s.indexOf(i); if(p>=0) s.splice(p,1); else s.push(i); }
+  else { s[0]=i; }
+  render();
+}
+
+function renderTF(card,q){
+  const gi=idx.tf, isChecked=checked.tf[gi], s=sel.tf[gi];
+  const stem=document.createElement("p"); stem.className="stem"; stem.textContent=q.stem; card.appendChild(stem);
+  const wrap=document.createElement("div"); wrap.className="options tf";
+  [{l:"True",v:true},{l:"False",v:false}].forEach(o=>{
+    let cls="opt"; if(!isChecked&&s===o.v) cls+=" sel";
+    if(isChecked){ const corr=q.correct===o.v; if(corr) cls+=" correct"; else if(s===o.v) cls+=" wrong"; }
+    const el=document.createElement("div"); el.className=cls; el.textContent=o.l;
+    if(!isChecked) el.onclick=()=>{ sel.tf[gi]=o.v; render(); };
+    wrap.appendChild(el);
+  });
+  card.appendChild(wrap);
+  if(isChecked){
+    const ex=document.createElement("div"); ex.className="explain";
+    ex.innerHTML=`<span class="${s===q.correct?'ok':'bad'}">${s===q.correct?'Correct':'Wrong'}</span><br>${escapeHtml(q.explanation||'')}`;
+    if(q.followUps) ex.appendChild(buildFollowups(q.followUps));
+    card.appendChild(ex);
+  }
+  addCheckReset(card, ()=>s===undefined, ()=>{ checked.tf[gi]=true; render(); }, ()=>{ delete sel.tf[gi]; delete checked.tf[gi]; render(); });
+}
+function buildFollowups(list){
+  const w=document.createElement("div"); w.className="followups";
+  w.innerHTML="<b>Interviewer follow-ups:</b><br>"+list.map(f=>escapeHtml(f)).join("<br>");
+  return w;
+}
+function addCheckReset(card, noSelFn, checkFn, resetFn){
+  const row=document.createElement("div"); row.style.cssText="margin-top:.8rem;display:flex;gap:.5rem";
+  const ck=document.createElement("button"); ck.className="btn primary"; ck.textContent="Check answer";
+  ck.disabled=noSelFn(); ck.onclick=checkFn;
+  if(ck.disabled) ck.style.opacity=".5";
+  const rs=document.createElement("button"); rs.className="btn"; rs.textContent="Reset"; rs.onclick=resetFn;
+  row.appendChild(ck); row.appendChild(rs); card.appendChild(row);
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function switchMode(m){ mode=m; document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.mode===m)); render(); }
+function nextQ(){ const a=curArr(); if(a.length) idx[mode]=(idx[mode]+1)%a.length; render(); }
+function prevQ(){ const a=curArr(); if(a.length) idx[mode]=(idx[mode]-1+a.length)%a.length; render(); }
+
+function openOverview(){ renderOverview(); document.getElementById("overview").classList.add("open"); }
+function setOvFilter(f){ ovFilter=f; renderOverview(); }
+function renderOverview(){
+  document.querySelectorAll(".ovFilter .btn").forEach(b=>b.classList.toggle("primary",b.dataset.f===ovFilter));
+  const grid=document.getElementById("ovGrid"); grid.innerHTML="";
+  let n=0;
+  MODES.forEach(m=>{
+    const qs=questionsFor(m);
+    qs.forEach((q,i)=>{
+      n++; const ok=checked[m][i]&&isCorrect(m,i); const bad=checked[m][i]&&!isCorrect(m,i); const none=!checked[m][i];
+      if(ovFilter!=="all"){ if(ovFilter==="ok"&&!ok) return; if(ovFilter==="bad"&&!bad) return; if(ovFilter==="none"&&!none) return; }
+      const el=document.createElement("div"); el.className="ovItem"+(ok?" ok":bad?" bad":" none");
+      el.innerHTML=`<div class="ovNum">${n}</div><div>${m} #${i+1}</div><div style="color:var(--mut);font-size:.72rem">${ok?'correct':bad?'wrong':'unanswered'}</div>`;
+      el.onclick=()=>{ mode=m; idx[m]=i; document.getElementById("overview").classList.remove("open"); switchMode(m); };
+      grid.appendChild(el);
+    });
+  });
+  if(!grid.children.length) grid.innerHTML="<p style='color:var(--mut)'>No items in this filter.</p>";
+}
+
+function resetAll(){ sel={drag:{},single:{},multi:{},tf:{}}; checked={drag:{},single:{},multi:{},tf:{}}; render(); }
+function reshuffleAll(){
+  resetAll();
+  // reassign arrays (they were const-declared with let-like reassignment via window)
+  // Note: arrays are declared with const above; to reshuffle we mutate in place.
+  const nd=shuffleArray(_origDrag), ns=shuffleArray(_origSingle).map(shuffleOptions), nm=shuffleArray(_origMulti).map(shuffleOptions), nt=shuffleArray(_origTF);
+  dragQuestions.length=0; dragQuestions.push(...nd);
+  singleQuestions.length=0; singleQuestions.push(...ns);
+  multiQuestions.length=0; multiQuestions.push(...nm);
+  trueFalseQuestions.length=0; trueFalseQuestions.push(...nt);
+  idx={drag:0,single:0,multi:0,tf:0};
+  switchMode(mode);
+}
+
+document.addEventListener("keydown",e=>{
+  if(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA") return;
+  if(e.key==="ArrowRight") nextQ();
+  else if(e.key==="ArrowLeft") prevQ();
+});
+
+(function init(){
+  document.getElementById("hdrTitle").textContent=TITLE;
+  // hide drag tab if no drag questions (Detail card mode)
+  if(!dragQuestions.length){ document.querySelector('.tab[data-mode="drag"]').style.display="none"; if(mode==="drag") mode="single"; }
+  load(); switchMode(mode);
+})();
+</script>
+</body>
+</html>

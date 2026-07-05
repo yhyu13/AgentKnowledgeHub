@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgentKnowledgeHub - High Concept Q&A</title>
+<style>
+  :root{
+    --bg:#0f1226; --panel:#171a33; --card:#1e2342; --line:#2c3257;
+    --txt:#e8eaf6; --mut:#9aa0c0; --ok:#4ade80; --bad:#f87171; --warn:#fbbf24;
+    --accent:#7c93ff; --accent2:#b07cff;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--txt);line-height:1.5}
+  header{position:sticky;top:0;z-index:10;background:linear-gradient(90deg,var(--panel),var(--card));border-bottom:1px solid var(--line);padding:.7rem 1rem;display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+  header h1{font-size:1.05rem;margin:0;margin-right:auto;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .btn{cursor:pointer;border:1px solid var(--line);background:var(--card);color:var(--txt);border-radius:8px;padding:.4rem .7rem;font-size:.82rem}
+  .btn:hover{border-color:var(--accent)}
+  .btn.primary{background:linear-gradient(90deg,var(--accent),var(--accent2));border:none;color:#0b0e1f;font-weight:600}
+  .score{font-size:.82rem;color:var(--mut)}
+  .score b{color:var(--ok)}
+  .tabs{display:flex;gap:.3rem;flex-wrap:wrap;padding:.5rem 1rem;background:var(--panel);border-bottom:1px solid var(--line)}
+  .tab{cursor:pointer;padding:.4rem .8rem;border-radius:8px 8px 0 0;font-size:.85rem;color:var(--mut);border:1px solid transparent}
+  .tab.active{background:var(--card);color:var(--accent);border-color:var(--line)}
+  .progress{height:4px;background:var(--line);position:sticky;top:0}
+  .progress>div{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));width:0;transition:width .2s}
+  main{max-width:820px;margin:0 auto;padding:1rem}
+  .qnav{display:flex;justify-content:space-between;align-items:center;margin-bottom:.6rem;color:var(--mut);font-size:.82rem}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem}
+  .stem{font-size:1rem;margin:0 0 .9rem}
+  .options{display:grid;gap:.5rem}
+  .opt{border:1px solid var(--line);border-radius:8px;padding:.6rem .8rem;cursor:pointer;transition:.15s;font-size:.9rem}
+  .opt:hover{border-color:var(--accent)}
+  .opt.sel{border-color:var(--accent);background:rgba(124,147,255,.12)}
+  .opt.correct{border-color:var(--ok);background:rgba(74,222,128,.12)}
+  .opt.wrong{border-color:var(--bad);background:rgba(248,113,113,.12)}
+  .tf{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
+  .tf .opt{text-align:center;font-weight:600}
+  .explain{margin-top:.8rem;font-size:.85rem;color:var(--mut);border-top:1px dashed var(--line);padding-top:.6rem;white-space:pre-line}
+  .explain .ok{color:var(--ok)} .explain .bad{color:var(--bad)}
+  .followups{margin-top:.6rem;padding:.6rem .7rem;background:rgba(176,124,255,.08);border:1px dashed var(--accent2);border-radius:8px;font-size:.84rem}
+  /* drag-fill */
+  .blanks{font-size:1rem;line-height:2}
+  .slot{display:inline-block;min-width:90px;padding:.1rem .5rem;margin:0 .2rem;border:1.5px dashed var(--accent);border-radius:6px;text-align:center;color:var(--accent);min-height:1.6rem;vertical-align:middle}
+  .slot.filled{color:var(--txt);border-style:solid;background:rgba(124,147,255,.12)}
+  .slot.correct{border-color:var(--ok);color:var(--ok);background:rgba(74,222,128,.12)}
+  .slot.wrong{border-color:var(--bad);color:var(--bad);background:rgba(248,113,113,.12)}
+  .pool{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.8rem}
+  .chip{padding:.35rem .7rem;border:1px solid var(--line);border-radius:20px;cursor:grab;font-size:.85rem;background:var(--panel)}
+  .chip:hover{border-color:var(--accent)}
+  .chip.used{opacity:.3;cursor:default}
+  .overview{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;padding:1rem;overflow:auto}
+  .overview.open{display:block}
+  .ovPanel{max-width:820px;margin:2rem auto;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:1rem}
+  .ovFilter{display:flex;gap:.4rem;flex-wrap:wrap;margin-bottom:.8rem}
+  .ovGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:.5rem}
+  .ovItem{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.5rem;cursor:pointer;font-size:.78rem}
+  .ovItem:hover{border-color:var(--accent)}
+  .ovItem.ok{border-color:var(--ok)} .ovItem.bad{border-color:var(--bad)} .ovItem.none{opacity:.6}
+  .ovNum{font-size:1.1rem;font-weight:700;margin-bottom:.2rem}
+  @media(max-width:560px){.tabs{padding-inline:.6rem}main{padding:.6rem}.card{padding:.8rem}}
+</style>
+</head>
+<body>
+
+<header>
+  <h1 id="hdrTitle">Interview Cards</h1>
+  <span class="score">Score: <b id="scoreVal">0</b>/<span id="scoreTot">0</span></span>
+  <button class="btn" onclick="openOverview()">Overview</button>
+  <button class="btn" onclick="reshuffleAll()">Reshuffle</button>
+  <button class="btn" onclick="resetAll()">Reset all</button>
+</header>
+
+<div class="tabs" id="tabs">
+  <div class="tab active" data-mode="drag" onclick="switchMode('drag')">Drag-fill</div>
+  <div class="tab" data-mode="single" onclick="switchMode('single')">Single</div>
+  <div class="tab" data-mode="multi" onclick="switchMode('multi')">Multi</div>
+  <div class="tab" data-mode="tf" onclick="switchMode('tf')">True/False</div>
+</div>
+<div class="progress"><div id="progBar"></div></div>
+
+<main>
+  <div class="qnav">
+    <button class="btn" onclick="prevQ()">&#9664; Prev</button>
+    <span id="qpos">- / -</span>
+    <button class="btn" onclick="nextQ()">Next &#9654;</button>
+  </div>
+  <div class="card" id="qcard"></div>
+</main>
+
+<div class="overview" id="overview" onclick="if(event.target===this)this.classList.remove('open')">
+  <div class="ovPanel">
+    <h2 style="margin:0 0 .6rem;font-size:1.1rem">Overview</h2>
+    <div class="ovFilter">
+      <button class="btn" data-f="all" onclick="setOvFilter('all')">All</button>
+      <button class="btn" data-f="ok" onclick="setOvFilter('ok')">Correct</button>
+      <button class="btn" data-f="bad" onclick="setOvFilter('bad')">Wrong</button>
+      <button class="btn" data-f="none" onclick="setOvFilter('none')">Unanswered</button>
+    </div>
+    <div class="ovGrid" id="ovGrid"></div>
+  </div>
+</div>
+
+<script>
+/* =====================================================================
+   DATA START  -- GENERATED FROM README2.md
+   ===================================================================== */
+const TITLE = "AgentKnowledgeHub - High Concept Q&A";
+const SUBTITLE = "Architecture, workflows, trade-offs, and interview framing from README2.md";
+
+const dragQuestions = [
+  {
+    "stem": "The three LangGraph workflows are {0}, {1}, and {2}.",
+    "answers": [
+      "ingest",
+      "qa",
+      "update"
+    ],
+    "pool": [
+      "ingest",
+      "qa",
+      "update",
+      "billing",
+      "auth",
+      "render"
+    ],
+    "perSlotExplanation": [
+      "ingest parses files, extracts knowledge, then stores vectors and graph facts.",
+      "qa runs the answer node, which wraps hybrid retrieval and generation.",
+      "update processes created/modified/deleted document changes with retry handling."
+    ]
+  },
+  {
+    "stem": "The knowledge layer combines {0} for semantic chunks and {1} for structured relationships.",
+    "answers": [
+      "ChromaDB or PGVector",
+      "Neo4j"
+    ],
+    "pool": [
+      "ChromaDB or PGVector",
+      "Neo4j",
+      "SQLite",
+      "MongoDB",
+      "Kafka"
+    ],
+    "perSlotExplanation": [
+      "VectorStoreService stores and searches document chunks through ChromaDB or PGVector.",
+      "KnowledgeGraphService stores entities and relations in Neo4j for graph-style retrieval."
+    ]
+  },
+  {
+    "stem": "Runtime state uses {0} for LangGraph checkpoints and {1} for memory/conversation persistence.",
+    "answers": [
+      "MongoDB",
+      "SQLite"
+    ],
+    "pool": [
+      "MongoDB",
+      "SQLite",
+      "Redis",
+      "S3",
+      "Kafka"
+    ],
+    "perSlotExplanation": [
+      "MongoDBSaver is created during FastAPI lifespan and passed into the compiled workflows.",
+      "MemoryService persists profiles, conversations, messages, and long-term memory in SQLite."
+    ]
+  }
+];
+
+const singleQuestions = [
+  {
+    "stem": "What is the best one-sentence description of AgentKnowledgeHub?",
+    "options": [
+      "A. A production-ready enterprise search product with complete auth and observability",
+      "B. A learning-oriented multi-agent knowledge system combining FastAPI, LangGraph, RAG, graph retrieval, memory, and Vue",
+      "C. A frontend-only document upload demo",
+      "D. A pure Neo4j graph application without vector search"
+    ],
+    "correct": 1,
+    "optionExplanations": [
+      "Wrong: README2 explicitly calls out production hardening gaps such as auth, safety, monitoring, and backups.",
+      "Correct: this captures the actual repo scope and major implemented layers.",
+      "Wrong: the backend under python/ is the main implementation.",
+      "Wrong: vector retrieval through ChromaDB or PGVector is a core path."
+    ],
+    "followUps": [
+      "Q: How would you position this in an interview? -> As an architecture and learning demo with clear extension points and honest caveats.",
+      "Q: What is the core technical thesis? -> Combine unstructured chunk retrieval with structured graph facts under LangGraph orchestration."
+    ]
+  },
+  {
+    "stem": "Which workflow order matches document ingest?",
+    "options": [
+      "A. extract -> parse -> store_graph -> store_vectors",
+      "B. parse -> extract -> store_vectors -> store_graph",
+      "C. qa -> parse -> answer -> memory",
+      "D. process -> retry -> answer -> done"
+    ],
+    "correct": 1,
+    "optionExplanations": [
+      "Wrong: extraction depends on parsed chunks.",
+      "Correct: graph.py wires parse, extract, store_vectors, then store_graph.",
+      "Wrong: that mixes QA and ingest concepts.",
+      "Wrong: process/retry belongs to the update workflow."
+    ],
+    "followUps": [
+      "Q: Why store vectors before graph? -> The current graph enforces that order; operationally they are separate persistence targets fed by parsed/extracted data.",
+      "Q: What would you optimize? -> Parallelize independent stores after extraction if failure semantics are defined."
+    ]
+  },
+  {
+    "stem": "What is the main caveat of the update flow?",
+    "options": [
+      "A. It only supports frontend state updates",
+      "B. It currently performs document-level delete-and-readd for modified files, not precise chunk-level delta parsing",
+      "C. It cannot process deleted files",
+      "D. It bypasses all vector storage"
+    ],
+    "correct": 1,
+    "optionExplanations": [
+      "Wrong: update is backend-side through KnowledgeUpdateAgent and the update workflow.",
+      "Correct: _handle_modify deletes vectors by doc_id and then reuses _handle_create.",
+      "Wrong: _handle_delete deletes vectors and calls knowledge_graph.delete_by_source().",
+      "Wrong: vector add/delete is central to update behavior."
+    ],
+    "followUps": [
+      "Q: How would you improve it? -> Add stable chunk ids, content diffing, chunk-level upsert/delete, and graph source attribution.",
+      "Q: Why still call it CDC-style? -> It normalizes change events and routes created/modified/deleted paths, but implementation granularity is simplified."
+    ]
+  }
+];
+
+const multiQuestions = [
+  {
+    "stem": "Which components are core backend runtime dependencies or stores? (multi)",
+    "options": [
+      "MongoDB for LangGraph checkpoints",
+      "Neo4j for knowledge graph storage",
+      "ChromaDB as the default vector backend",
+      "SQLite for memory and conversations",
+      "Element Plus as the backend orchestrator",
+      "Kafka/Zookeeper for CDC-style event infrastructure"
+    ],
+    "correct": [
+      0,
+      1,
+      2,
+      3,
+      5
+    ],
+    "optionExplanations": [
+      "Correct: MongoDBSaver is created during FastAPI lifespan.",
+      "Correct: KnowledgeGraphService wraps Neo4j.",
+      "Correct: VECTOR_STORE_TYPE defaults to chroma.",
+      "Correct: MemoryService stores runtime memory data in SQLite.",
+      "Wrong: Element Plus is a frontend UI library, not backend orchestration.",
+      "Correct: compose includes Kafka and Zookeeper for CDC/update concepts."
+    ],
+    "followUps": [
+      "Q: Which dependency is mandatory for normal API startup? -> MongoDB, because checkpointer creation is not swallowed like vector/graph init failures.",
+      "Q: Which stores can fail silently at startup? -> vector_store.init() and knowledge_graph.init() exceptions are swallowed in lifespan."
+    ]
+  },
+  {
+    "stem": "Which are honest production-hardening gaps mentioned by README2? (multi)",
+    "options": [
+      "Authentication and authorization are incomplete",
+      "Generated Cypher needs validation/read-only restrictions",
+      "Observability and backups need work",
+      "Frontend auth is mock-only",
+      "Every service already has complete integration tests",
+      "Session/user propagation must be consistent for memory"
+    ],
+    "correct": [
+      0,
+      1,
+      2,
+      3,
+      5
+    ],
+    "optionExplanations": [
+      "Correct: backend routes do not enforce the mock frontend token.",
+      "Correct: QAAgent asks the LLM for Cypher and executes it through the graph service.",
+      "Correct: README2 lists observability and backups as production needs.",
+      "Correct: useAuth.js has hardcoded admin/admin123.",
+      "Wrong: README2 says several integration areas are untested.",
+      "Correct: frontend and backend memory contexts can diverge without consistent ids."
+    ],
+    "followUps": [
+      "Q: Which risk would you prioritize first? -> Cypher safety and API auth because they affect security posture.",
+      "Q: Which reliability risk comes next? -> service startup failure handling and checkpoint serialization tests."
+    ]
+  }
+];
+
+const trueFalseQuestions = [
+  {
+    "stem": "AgentKnowledgeHub should be described as a fully production-ready enterprise platform as-is.",
+    "correct": false,
+    "explanation": "Common misconception: a polished architecture diagram means production completeness. Correct: README2 frames it as a learning-oriented implementation with explicit gaps around auth, Cypher safety, observability, backups, and integration tests.",
+    "followUps": [
+      "Q: What phrase is safer in an interview? -> Architecture demo or learning-oriented multi-agent knowledge system.",
+      "Q: What makes the answer credible? -> Naming both strengths and caveats from source."
+    ]
+  },
+  {
+    "stem": "The QA path combines vector retrieval and graph retrieval before answer generation.",
+    "correct": true,
+    "explanation": "Correct: QAAgent.answer() calls _vector_retrieve(), _graph_retrieve(), _hybrid_rerank(), and then _generate_answer().",
+    "followUps": [
+      "Q: Why use both retrieval types? -> Vectors handle semantic chunk recall; graph retrieval targets structured entities and relationships.",
+      "Q: What is a safety concern? -> LLM-generated Cypher should be validated and restricted before execution."
+    ]
+  },
+  {
+    "stem": "Word documents are supported by the current parser because the original README mentioned Word.",
+    "correct": false,
+    "explanation": "Common misconception: documentation prose equals implementation. Correct: DocParserAgent.SUPPORTED_EXTENSIONS includes pdf, image, csv/xlsx/xls, txt, and md, but not doc/docx.",
+    "followUps": [
+      "Q: How would you add Word support? -> Add doc/docx classification, dependency support, parser branch, tests, and frontend/backend validation alignment.",
+      "Q: What interview point does this show? -> Always verify claims against source code."
+    ]
+  }
+];
+/* =====================================================================
+   DATA END  -- DO NOT EDIT BELOW UNLESS YOU KNOW THE TEMPLATE
+   ===================================================================== */
+
+/* keep read-only originals for reshuffle */
+const _origDrag   = JSON.parse(JSON.stringify(dragQuestions));
+const _origSingle = JSON.parse(JSON.stringify(singleQuestions));
+const _origMulti  = JSON.parse(JSON.stringify(multiQuestions));
+const _origTF     = JSON.parse(JSON.stringify(trueFalseQuestions));
+
+const MODES = ["drag","single","multi","tf"];
+let mode = "drag";
+let idx = { drag:0, single:0, multi:0, tf:0 };
+let sel = { drag:{}, single:{}, multi:{}, tf:{} }; // per-question selections
+let checked = { drag:{}, single:{}, multi:{}, tf:{} };
+let ovFilter = "all";
+
+const LS_KEY = "interview-cards-" + TITLE;
+
+function shuffleArray(arr){
+  const a=[...arr];
+  for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}
+  return a;
+}
+function shuffleOptions(q){
+  const ind=q.options.map((_,i)=>i);
+  const sh=shuffleArray(ind);
+  const newOptions=sh.map(i=>q.options[i]);
+  const newExpl=sh.map(i=>(q.optionExplanations||[])[i]||"");
+  const newCorrect=Array.isArray(q.correct)
+    ? q.correct.map(o=>sh.indexOf(o)).filter(i=>i>=0).sort((a,b)=>a-b)
+    : sh.indexOf(q.correct);
+  return {...q, options:newOptions, optionExplanations:newExpl, correct:newCorrect};
+}
+function questionsFor(m){ return m==="drag"?dragQuestions:m==="single"?singleQuestions:m==="multi"?multiQuestions:trueFalseQuestions; }
+function curArr(){ return questionsFor(mode); }
+function curQ(){ const a=curArr(); return a[idx[mode]]||null; }
+
+function save(){ try{ localStorage.setItem(LS_KEY, JSON.stringify({sel,checked,idx})); }catch(e){} }
+function load(){ try{ const r=JSON.parse(localStorage.getItem(LS_KEY)); if(r){sel=r.sel||sel;checked=r.checked||checked;idx=r.idx||idx;} }catch(e){} }
+
+function updateScore(){
+  let got=0, tot=0;
+  MODES.forEach(m=>{
+    const qs=questionsFor(m); tot+=qs.length;
+    qs.forEach((_,i)=>{ if(checked[m][i]){ got += isCorrect(m,i)?1:0; } });
+  });
+  document.getElementById("scoreVal").textContent=got;
+  document.getElementById("scoreTot").textContent=tot;
+  const pos=(idx[mode]+1)||0, len=curArr().length;
+  document.getElementById("qpos").textContent= len?`${pos} / ${len}`:"- / -";
+  document.getElementById("progBar").style.width= len?`${(pos/len)*100}%`:"0";
+}
+function isCorrect(m,i){
+  const qs=questionsFor(m), q=qs[i]; if(!q) return false;
+  if(m==="drag"){
+    const s=sel[m][i]||{}; return q.answers.every((a,k)=>s[k]===a);
+  }
+  if(m==="tf"){ return sel[m][i]===q.correct; }
+  const s=sel[m][i]||[]; const c=q.correct;
+  if(!Array.isArray(c)) return s[0]===c;
+  if(s.length!==c.length) return false;
+  return c.every(x=>s.includes(x));
+}
+
+function render(){
+  const card=document.getElementById("qcard"); card.innerHTML="";
+  const q=curQ(); if(!q){ card.innerHTML="<p>No questions in this section.</p>"; updateScore(); return; }
+  if(mode==="drag") renderDrag(card,q); else if(mode==="single") renderChoice(card,q,false); else if(mode==="multi") renderChoice(card,q,true); else renderTF(card,q);
+  updateScore(); save();
+}
+
+function renderDrag(card,q){
+  const gi=idx.drag, isChecked=checked.drag[gi], s=sel.drag[gi]||{};
+  const parts=q.stem.split(/\{(\d+)\}/g);
+  let stemHtml=""; for(let k=0;k<parts.length;k++){ if(k%2===0){stemHtml+=escapeHtml(parts[k]);} else {const slot=+parts[k]; const val=s[slot]; const cls=val?("slot filled"+(isChecked?(val===q.answers[slot]?" correct":" wrong"):"")):"slot"; stemHtml+=`<span class="${cls}" data-slot="${slot}" ondragover="allowDrop(event)" ondrop="dropSlot(event, ${slot})" onclick="unsetSlot(${slot})">${escapeHtml(val||"?")}</span>`;} }
+  const cardEl=card; cardEl.innerHTML=`<p class="stem">${stemHtml}</p>`;
+  const pool=document.createElement("div"); pool.className="pool";
+  const usedSlots=Object.values(s);
+  q.pool.forEach(term=>{
+    const used=usedSlots.includes(term);
+    const chip=document.createElement("div");
+    chip.className="chip"+(used?" used":"");
+    chip.draggable=!used && !isChecked;
+    chip.textContent=term;
+    chip.dataset.term=term;
+    if(!used && !isChecked){
+      chip.ondragstart=e=>e.dataTransfer.setData("text",term);
+      chip.onclick=()=>fillNextEmpty(term);
+    }
+    pool.appendChild(chip);
+  });
+  cardEl.appendChild(pool);
+  if(isChecked){
+    const ex=document.createElement("div"); ex.className="explain";
+    q.answers.forEach((a,k)=>{ ex.innerHTML+=`<span class="${s[k]===a?'ok':'bad'}">Slot ${k+1}: ${s[k]===a?'correct':'wrong (expected '+a+')'}</span> - ${(q.perSlotExplanation||[])[k]||''}<br>`; });
+    cardEl.appendChild(ex);
+  }
+  addCheckReset(cardEl, ()=>!Object.keys(s).length, ()=>{ checked.drag[gi]=true; render(); }, ()=>{ delete sel.drag[gi]; delete checked.drag[gi]; render(); });
+}
+function fillNextEmpty(term){
+  if(checked.drag[idx.drag]) return;
+  const q=curQ(); const s=sel.drag[idx.drag]||(sel.drag[idx.drag]={});
+  for(let k=0;k<q.answers.length;k++){ if(s[k]===undefined){ s[k]=term; render(); return; } }
+}
+function unsetSlot(slot){
+  if(checked.drag[idx.drag]) return;
+  const s=sel.drag[idx.drag]; if(s){ delete s[slot]; render(); }
+}
+function allowDrop(e){ e.preventDefault(); }
+function dropSlot(e,slot){
+  e.preventDefault(); if(checked.drag[idx.drag]) return;
+  const term=e.dataTransfer.getData("text"); if(!term) return;
+  const s=sel.drag[idx.drag]||(sel.drag[idx.drag]={}); s[slot]=term; render();
+}
+
+function renderChoice(card,q,isMulti){
+  const gi=idx[mode], isChecked=checked[mode][gi], s=sel[mode][gi]||(sel[mode][gi]=[]);
+  const stem=document.createElement("p"); stem.className="stem"; stem.textContent=q.stem; card.appendChild(stem);
+  const wrap=document.createElement("div"); wrap.className="options";
+  q.options.forEach((opt,i)=>{
+    const selNow=isMulti?s.includes(i):(s[0]===i);
+    let cls="opt"; if(!isChecked&&selNow) cls+=" sel";
+    if(isChecked){
+      const corr=Array.isArray(q.correct)?q.correct.includes(i):(q.correct===i);
+      if(corr) cls+=" correct"; else if(selNow) cls+=" wrong";
+    }
+    const el=document.createElement("div"); el.className=cls; el.textContent=opt;
+    if(!isChecked) el.onclick=()=>toggleChoice(i,isMulti);
+    wrap.appendChild(el);
+  });
+  card.appendChild(wrap);
+  if(isChecked){
+    const ex=document.createElement("div"); ex.className="explain";
+    q.options.forEach((opt,i)=>{
+      const corr=Array.isArray(q.correct)?q.correct.includes(i):(q.correct===i);
+      ex.innerHTML+=`<span class="${corr?'ok':'bad'}">${corr?'[+]':'[x]'} ${escapeHtml(opt)}</span> - ${(q.optionExplanations||[])[i]||''}<br>`;
+    });
+    if(q.followUps) ex.appendChild(buildFollowups(q.followUps));
+    card.appendChild(ex);
+  }
+  addCheckReset(card, ()=>isMulti? !s.length : s.length===0, ()=>{ checked[mode][gi]=true; render(); }, ()=>{ sel[mode][gi]=[]; delete checked[mode][gi]; render(); });
+}
+function toggleChoice(i,isMulti){
+  if(checked[mode][idx[mode]]) return;
+  const s=sel[mode][idx[mode]]||(sel[mode][idx[mode]]=[]);
+  if(isMulti){ const p=s.indexOf(i); if(p>=0) s.splice(p,1); else s.push(i); }
+  else { s[0]=i; }
+  render();
+}
+
+function renderTF(card,q){
+  const gi=idx.tf, isChecked=checked.tf[gi], s=sel.tf[gi];
+  const stem=document.createElement("p"); stem.className="stem"; stem.textContent=q.stem; card.appendChild(stem);
+  const wrap=document.createElement("div"); wrap.className="options tf";
+  [{l:"True",v:true},{l:"False",v:false}].forEach(o=>{
+    let cls="opt"; if(!isChecked&&s===o.v) cls+=" sel";
+    if(isChecked){ const corr=q.correct===o.v; if(corr) cls+=" correct"; else if(s===o.v) cls+=" wrong"; }
+    const el=document.createElement("div"); el.className=cls; el.textContent=o.l;
+    if(!isChecked) el.onclick=()=>{ sel.tf[gi]=o.v; render(); };
+    wrap.appendChild(el);
+  });
+  card.appendChild(wrap);
+  if(isChecked){
+    const ex=document.createElement("div"); ex.className="explain";
+    ex.innerHTML=`<span class="${s===q.correct?'ok':'bad'}">${s===q.correct?'Correct':'Wrong'}</span><br>${escapeHtml(q.explanation||'')}`;
+    if(q.followUps) ex.appendChild(buildFollowups(q.followUps));
+    card.appendChild(ex);
+  }
+  addCheckReset(card, ()=>s===undefined, ()=>{ checked.tf[gi]=true; render(); }, ()=>{ delete sel.tf[gi]; delete checked.tf[gi]; render(); });
+}
+function buildFollowups(list){
+  const w=document.createElement("div"); w.className="followups";
+  w.innerHTML="<b>Interviewer follow-ups:</b><br>"+list.map(f=>escapeHtml(f)).join("<br>");
+  return w;
+}
+function addCheckReset(card, noSelFn, checkFn, resetFn){
+  const row=document.createElement("div"); row.style.cssText="margin-top:.8rem;display:flex;gap:.5rem";
+  const ck=document.createElement("button"); ck.className="btn primary"; ck.textContent="Check answer";
+  ck.disabled=noSelFn(); ck.onclick=checkFn;
+  if(ck.disabled) ck.style.opacity=".5";
+  const rs=document.createElement("button"); rs.className="btn"; rs.textContent="Reset"; rs.onclick=resetFn;
+  row.appendChild(ck); row.appendChild(rs); card.appendChild(row);
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function switchMode(m){ mode=m; document.querySelectorAll(".tab").forEach(t=>t.classList.toggle("active",t.dataset.mode===m)); render(); }
+function nextQ(){ const a=curArr(); if(a.length) idx[mode]=(idx[mode]+1)%a.length; render(); }
+function prevQ(){ const a=curArr(); if(a.length) idx[mode]=(idx[mode]-1+a.length)%a.length; render(); }
+
+function openOverview(){ renderOverview(); document.getElementById("overview").classList.add("open"); }
+function setOvFilter(f){ ovFilter=f; renderOverview(); }
+function renderOverview(){
+  document.querySelectorAll(".ovFilter .btn").forEach(b=>b.classList.toggle("primary",b.dataset.f===ovFilter));
+  const grid=document.getElementById("ovGrid"); grid.innerHTML="";
+  let n=0;
+  MODES.forEach(m=>{
+    const qs=questionsFor(m);
+    qs.forEach((q,i)=>{
+      n++; const ok=checked[m][i]&&isCorrect(m,i); const bad=checked[m][i]&&!isCorrect(m,i); const none=!checked[m][i];
+      if(ovFilter!=="all"){ if(ovFilter==="ok"&&!ok) return; if(ovFilter==="bad"&&!bad) return; if(ovFilter==="none"&&!none) return; }
+      const el=document.createElement("div"); el.className="ovItem"+(ok?" ok":bad?" bad":" none");
+      el.innerHTML=`<div class="ovNum">${n}</div><div>${m} #${i+1}</div><div style="color:var(--mut);font-size:.72rem">${ok?'correct':bad?'wrong':'unanswered'}</div>`;
+      el.onclick=()=>{ mode=m; idx[m]=i; document.getElementById("overview").classList.remove("open"); switchMode(m); };
+      grid.appendChild(el);
+    });
+  });
+  if(!grid.children.length) grid.innerHTML="<p style='color:var(--mut)'>No items in this filter.</p>";
+}
+
+function resetAll(){ sel={drag:{},single:{},multi:{},tf:{}}; checked={drag:{},single:{},multi:{},tf:{}}; render(); }
+function reshuffleAll(){
+  resetAll();
+  // reassign arrays (they were const-declared with let-like reassignment via window)
+  // Note: arrays are declared with const above; to reshuffle we mutate in place.
+  const nd=shuffleArray(_origDrag), ns=shuffleArray(_origSingle).map(shuffleOptions), nm=shuffleArray(_origMulti).map(shuffleOptions), nt=shuffleArray(_origTF);
+  dragQuestions.length=0; dragQuestions.push(...nd);
+  singleQuestions.length=0; singleQuestions.push(...ns);
+  multiQuestions.length=0; multiQuestions.push(...nm);
+  trueFalseQuestions.length=0; trueFalseQuestions.push(...nt);
+  idx={drag:0,single:0,multi:0,tf:0};
+  switchMode(mode);
+}
+
+document.addEventListener("keydown",e=>{
+  if(e.target.tagName==="INPUT"||e.target.tagName==="TEXTAREA") return;
+  if(e.key==="ArrowRight") nextQ();
+  else if(e.key==="ArrowLeft") prevQ();
+});
+
+(function init(){
+  document.getElementById("hdrTitle").textContent=TITLE;
+  // hide drag tab if no drag questions (Detail card mode)
+  if(!dragQuestions.length){ document.querySelector('.tab[data-mode="drag"]').style.display="none"; if(mode==="drag") mode="single"; }
+  load(); switchMode(mode);
+})();
+</script>
+</body>
+</html>
